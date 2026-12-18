@@ -1,11 +1,11 @@
-﻿# CS2 Server Picker — блокирует выбранные датацентры CS2 через брандмауэр Windows
-# Запуск: двойной клик по Start.bat (сам попросит права администратора)
+# CS2 Server Picker - blocks selected CS2 datacenters via Windows Firewall
+# Usage: double-click Start.bat (it will ask for administrator rights itself)
 
 $Group  = 'CS2ServerPicker'
 $Prefix = 'CS2Picker_'
 $Url    = 'https://api.steampowered.com/ISteamApps/GetSDRConfig/v1/?appid=730'
 
-# --- права администратора ---
+# --- administrator rights ---
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
@@ -17,7 +17,7 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $Host.UI.RawUI.WindowTitle = 'CS2 Server Picker'
 
 function Get-Pops {
-    Write-Host 'Загружаю список серверов Valve...' -ForegroundColor Cyan
+    Write-Host 'Loading Valve server list...' -ForegroundColor Cyan
     $cfg = Invoke-RestMethod -Uri $Url -UseBasicParsing
     $list = foreach ($p in $cfg.pops.PSObject.Properties) {
         $ips = @($p.Value.relays | ForEach-Object { $_.ipv4 } | Where-Object { $_ })
@@ -36,7 +36,7 @@ function Get-BlockedCodes {
 }
 
 function Measure-Pings($pops) {
-    Write-Host 'Замеряю пинг...' -ForegroundColor Cyan
+    Write-Host 'Measuring ping...' -ForegroundColor Cyan
     $jobs = foreach ($p in $pops) {
         $pinger = New-Object System.Net.NetworkInformation.Ping
         [pscustomobject]@{ Pop = $p; Task = $pinger.SendPingAsync($p.Ips[0], 1000) }
@@ -59,16 +59,16 @@ function Unblock-Pop($code) {
     Remove-NetFirewallRule -DisplayName ($Prefix + $code) -ErrorAction SilentlyContinue
 }
 
-# --- проверка брандмауэра ---
+# --- firewall check ---
 $fwOff = Get-NetFirewallProfile | Where-Object { -not $_.Enabled }
 if ($fwOff) {
-    Write-Host "ВНИМАНИЕ: брандмауэр выключен для профилей: $($fwOff.Name -join ', '). Без него блокировка не работает." -ForegroundColor Yellow
-    Read-Host 'Enter — продолжить'
+    Write-Host "WARNING: the firewall is disabled for these profiles: $($fwOff.Name -join ', '). Blocking does not work without it." -ForegroundColor Yellow
+    Read-Host 'Press Enter to continue'
 }
 
 try { $pops = Get-Pops } catch {
-    Write-Host "Не удалось скачать список серверов: $($_.Exception.Message)" -ForegroundColor Red
-    Read-Host 'Enter — выход'; exit
+    Write-Host "Failed to download the server list: $($_.Exception.Message)" -ForegroundColor Red
+    Read-Host 'Press Enter to exit'; exit
 }
 Measure-Pings $pops
 
@@ -80,34 +80,34 @@ while ($true) {
     for ($i = 0; $i -lt $pops.Count; $i++) {
         $p = $pops[$i]
         $isBlocked = $blocked -contains $p.Code
-        if ($isBlocked) { $ping = 'БЛОК' } elseif ($p.Ping -ne $null) { $ping = "$($p.Ping) ms" } else { $ping = '—' }
+        if ($isBlocked) { $ping = 'BLOCKED' } elseif ($p.Ping -ne $null) { $ping = "$($p.Ping) ms" } else { $ping = '-' }
         $line = '{0,3}. {1,-6} {2,-38} {3,8}' -f ($i + 1), $p.Code, $p.Name, $ping
         if ($isBlocked) { Write-Host $line -ForegroundColor Red } else { Write-Host $line }
     }
     Write-Host ''
-    Write-Host 'Номера через пробел (например: 5 12) — заблокировать/разблокировать' -ForegroundColor Cyan
-    Write-Host 'P — перемерить пинг   R — снять ВСЕ блокировки   Q — выход' -ForegroundColor Cyan
+    Write-Host 'Numbers separated by spaces (e.g. 5 12) - block/unblock' -ForegroundColor Cyan
+    Write-Host 'P - re-measure ping   R - remove ALL blocks   Q - quit' -ForegroundColor Cyan
     $in = (Read-Host '>').Trim()
 
     switch -Regex ($in) {
-        '^[qQйЙ]$' { exit }
-        '^[rRкК]$' {
+        '^[qQ\u0439\u0419]$' { exit }
+        '^[rR\u043A\u041A]$' {
             Remove-NetFirewallRule -Group $Group -ErrorAction SilentlyContinue
-            Write-Host 'Все блокировки сняты.' -ForegroundColor Green; Start-Sleep 1; continue
+            Write-Host 'All blocks removed.' -ForegroundColor Green; Start-Sleep 1; continue
         }
-        '^[pPзЗ]$' { Measure-Pings $pops; continue }
+        '^[pP\u0437\u0417]$' { Measure-Pings $pops; continue }
         default {
             foreach ($tok in ($in -split '[\s,;]+' | Where-Object { $_ })) {
                 $n = 0
                 if ([int]::TryParse($tok, [ref]$n) -and $n -ge 1 -and $n -le $pops.Count) {
                     $p = $pops[$n - 1]
                     if ($blocked -contains $p.Code) {
-                        Unblock-Pop $p.Code; Write-Host "Разблокирован: $($p.Name)" -ForegroundColor Green
+                        Unblock-Pop $p.Code; Write-Host "Unblocked: $($p.Name)" -ForegroundColor Green
                     } else {
-                        Block-Pop $p; Write-Host "Заблокирован: $($p.Name)" -ForegroundColor Red
+                        Block-Pop $p; Write-Host "Blocked: $($p.Name)" -ForegroundColor Red
                     }
                 } else {
-                    Write-Host "Нет такого номера: $tok" -ForegroundColor Yellow
+                    Write-Host "No such number: $tok" -ForegroundColor Yellow
                 }
             }
             Start-Sleep 1
